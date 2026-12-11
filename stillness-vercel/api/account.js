@@ -359,7 +359,7 @@ export default async function handler(req, res) {
     if (action === 'campaign-landing') {
       const touch = normalizeMarketingTouch(body.attribution);
       if (!touch) return fail(res, 400, 'Invalid marketing attribution.');
-      await recordMarketingCapture(null, touch);
+      if (await recordMarketingCapture(null, touch) !== true) return fail(res, 409, 'Marketing visit could not be recorded.');
       return res.status(200).json({ recorded: true });
     }
     if (action === 'oauth') return await beginOAuth(req, res, body.provider);
@@ -384,7 +384,7 @@ export default async function handler(req, res) {
           const touch = normalizeMarketingTouch(body.attribution);
           if (!touch) return fail(res, 400, 'Invalid marketing attribution.');
           await getMember(session.user.id, session.user.email);
-          await recordMarketingCapture(session.user.id, touch);
+          if (await recordMarketingCapture(session.user.id, touch) !== true) return fail(res, 409, 'Marketing visit could not be recorded.');
         } else {
           // Keep previously deployed clients working during the transition.
           if (!['youtube', 'instagram', 'stillness_sample'].includes(body.source)) return fail(res, 400, 'Unknown campaign source.');
