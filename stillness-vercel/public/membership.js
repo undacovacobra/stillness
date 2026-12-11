@@ -23,6 +23,8 @@
 
   let snapshot = { user: null };
   let campaignRequest;
+  let campaignReady = Promise.resolve(null);
+  let campaignClaimed = false;
   let reportedSession;
   let visiblePage = 'loading';
   let authMode = 'login';
@@ -371,12 +373,18 @@
   }
 
   function attributeCampaign() {
+    if (campaignClaimed) return Promise.resolve();
     if (campaignRequest) return campaignRequest;
-    let source;
-    try { source = sessionStorage.getItem(campaignKey); } catch { return; }
-    if (!source) return;
-    campaignRequest = apiRequest(accountPath, { action: 'campaign-source', source }).then(() => {
-      try { sessionStorage.removeItem(campaignKey); } catch {}
+    campaignRequest = campaignReady.then(async context => {
+      if (!context?.touch || !snapshot.user || isRecovery()) return;
+      const result = await apiRequest(accountPath, {
+        action: 'campaign-source', attribution: context.module.normalizeMarketingTouch(context.touch)
+      });
+      if (result?.recorded === true) {
+        campaignClaimed = true;
+        context.module.markMarketingClaimed(context.touch);
+        try { sessionStorage.removeItem(campaignKey); } catch {}
+      }
     }).catch(() => {}).finally(() => { campaignRequest = null; });
     return campaignRequest;
   }
@@ -991,10 +999,13 @@
 
   function initMembership() {
     const campaign = new URLSearchParams(location.search);
-    const source = campaign.get('utm_source');
-    if (campaign.get('utm_campaign') === 'bedtime' && ['youtube', 'instagram', 'stillness_sample'].includes(source)) {
-      try { sessionStorage.setItem(campaignKey, source); } catch {}
-    }
+    campaignReady = import('/campaign-attribution.js').then(module => {
+      let legacySource;
+      try { legacySource = sessionStorage.getItem(campaignKey); } catch {}
+      const fallback = legacySource ? { source: legacySource, campaign: 'bedtime' } :
+        campaign.get('entry') === 'signup' ? { source: 'direct' } : null;
+      return { module, touch: module.startMarketingTracking({ fallback }) };
+    }).catch(() => null);
     if (campaign.get('entry') === 'signup' && !['code', 'flow', 'error', 'password'].some(key => campaign.has(key))) {
       setAuthMode('signup');
     }
