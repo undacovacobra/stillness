@@ -44,6 +44,17 @@ export function readMarketingSummary() {
   return membershipRpc('stillness_marketing_summary', {});
 }
 
+export function recordMarketingCapture(userId, touch) {
+  return membershipRpc('stillness_marketing_capture_v2', {
+    p_user_id: userId, p_visit_id: touch.id, p_source: touch.source,
+    p_medium: touch.medium, p_campaign: touch.campaign, p_content: touch.content
+  });
+}
+
+export function readMarketingEvents() {
+  return membershipRpc('stillness_marketing_summary_v2', {});
+}
+
 export function saveProfile(userId, { name, goal }) {
   return membershipRpc('stillness_save_profile', { p_user_id: userId, p_name: name, p_goal: goal });
 }
