@@ -1,3 +1,11 @@
+import { startMarketingTracking } from './campaign-attribution.js';
+const afterWork = location.pathname.includes('after-work-reset');
+startMarketingTracking({
+  fallback: { source: 'stillness_sample', medium: 'organic', campaign: afterWork ? 'after_work' : 'bedtime',
+    content: afterWork ? 'workday_watch_page' : 'sleep_watch_page' },
+  rewriteLinks: true
+});
+
 const panel = document.querySelector('[data-share-practice]');
 const canonical = document.querySelector('link[rel="canonical"]')?.href;
 
