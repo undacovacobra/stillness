@@ -1,12 +1,5 @@
-const campaign = new URLSearchParams(location.search);
-for (const link of document.querySelectorAll('[data-app-link]')) {
-  const destination = new URL(link.href);
-  for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content']) {
-    const value = campaign.get(key);
-    if (value && value.length <= 100) destination.searchParams.set(key, value);
-  }
-  link.href = destination.pathname + destination.search;
-}
+import { startMarketingTracking } from './campaign-attribution.js';
+startMarketingTracking({ fallback: { source: 'direct' }, rewriteLinks: true });
 
 const player = document.getElementById('sample-audio');
 const play = document.getElementById('sample-play');
