@@ -27,7 +27,7 @@ alter table stillness_private.marketing_attribution
 -- user ID from its existing verified account session, not from request input.
 create function public.stillness_marketing_capture_v2(
   p_user_id uuid, p_visit_id uuid, p_source text, p_medium text, p_campaign text, p_content text
-) returns void language plpgsql security invoker set search_path = '' as $function$
+) returns boolean language plpgsql security invoker set search_path = '' as $function$
 declare
   landing stillness_private.marketing_landings_v2%rowtype;
 begin
@@ -40,13 +40,13 @@ begin
   insert into stillness_private.marketing_landings_v2 (visit_id, source, medium, campaign, content)
     values (p_visit_id, p_source, p_medium, p_campaign, p_content)
     on conflict (visit_id) do nothing;
-  if p_user_id is null then return; end if;
+  if p_user_id is null then return true; end if;
 
   select * into landing from stillness_private.marketing_landings_v2 where visit_id = p_visit_id;
   if not found or landing.landed_at < now() - interval '30 days'
     or (landing.source, landing.medium, landing.campaign, landing.content)
        is distinct from (p_source, p_medium, p_campaign, p_content) then
-    return;
+    return false;
   end if;
   -- Credit a new member to their first eligible visit only. Existing attributed users
   -- and visits already linked to another member cannot be reassigned.
@@ -61,6 +61,7 @@ begin
         where c.user_id = p_user_id and c.started_at < landing.landed_at
       )
     on conflict do nothing;
+  return true;
 end;
 $function$;
 revoke all on function public.stillness_marketing_capture_v2(uuid,uuid,text,text,text,text) from public, anon, authenticated;
