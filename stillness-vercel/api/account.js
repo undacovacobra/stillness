@@ -5,8 +5,9 @@ import {
   fail, hasRecovery, isVerified, ownerAccount, pkce, readCookie, requireSameOrigin,
   setMemberSession, setRecovery, writeCookie
 } from '../lib/member-auth.js';
-import { getAdminEmail, getMember, listAdminActivity, listMembers, queueOwnerAlert, recordMarketingMilestone, saveCreditBalance, saveEmailTemplate, saveProfile, setEmailPreference, startFreeTrial } from '../lib/member-store.js';
+import { getAdminEmail, getMember, listAdminActivity, listMembers, queueOwnerAlert, recordMarketingMilestone, recordMarketingCapture, saveCreditBalance, saveEmailTemplate, saveProfile, setEmailPreference, startFreeTrial } from '../lib/member-store.js';
 import { trialIdentifiers } from '../lib/member-trial.js';
+import { normalizeMarketingTouch } from '../public/campaign-attribution.js';
 import { deliverTrialEmails, emailConfig } from '../lib/trial-email.js';
 import { knownEmailTemplate, listEmailTemplates, previewEmailTemplate, validateEmailTemplate } from '../lib/trial-email-templates.js';
 import { backgroundOwnerAlert, checkOwnerCredit, deliverOwnerAlerts, geminiBillingUrl, ownerAlertConfig } from '../lib/owner-alerts.js';
@@ -353,6 +354,14 @@ export default async function handler(req, res) {
     const body = req.body || {};
     const { action, password } = body;
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    // Anonymous visits carry only a random visit ID and bounded marketing labels.
+    // The same-origin guard above applies; no member or credential data is accepted.
+    if (action === 'campaign-landing') {
+      const touch = normalizeMarketingTouch(body.attribution);
+      if (!touch) return fail(res, 400, 'Invalid marketing attribution.');
+      await recordMarketingCapture(null, touch);
+      return res.status(200).json({ recorded: true });
+    }
     if (action === 'oauth') return await beginOAuth(req, res, body.provider);
     if (action === 'login') return await login(req, res, email, password);
     if (['signup', 'forgot'].includes(action)) return await beginEmailFlow(req, res, action, email, password);
@@ -370,10 +379,17 @@ export default async function handler(req, res) {
     if (action === 'password') return await updatePassword(req, res, session, password, body.currentPassword);
     if (session.recovery) return fail(res, 403, 'Choose a new password to finish recovering your account.');
     if (action === 'campaign-source' || action === 'campaign-session') {
-      if (!process.env.MARKETING_REPORT_KEY) return res.status(200).json({ recorded: false });
       if (action === 'campaign-source') {
-        if (!['youtube', 'instagram', 'stillness_sample'].includes(body.source)) return fail(res, 400, 'Unknown campaign source.');
-        await recordMarketingMilestone(session.user.id, 'attributed', body.source);
+        if (body.attribution !== undefined) {
+          const touch = normalizeMarketingTouch(body.attribution);
+          if (!touch) return fail(res, 400, 'Invalid marketing attribution.');
+          await getMember(session.user.id, session.user.email);
+          await recordMarketingCapture(session.user.id, touch);
+        } else {
+          // Keep previously deployed clients working during the transition.
+          if (!['youtube', 'instagram', 'stillness_sample'].includes(body.source)) return fail(res, 400, 'Unknown campaign source.');
+          await recordMarketingMilestone(session.user.id, 'attributed', body.source);
+        }
       } else {
         await recordMarketingMilestone(session.user.id, 'session');
       }
