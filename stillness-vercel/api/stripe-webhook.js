@@ -31,11 +31,9 @@ export async function POST(request) {
   try {
     const billing = createBilling({ stripe: stripeClient(settings.secret), store, settings,
       onPaid: userId => {
-        if (process.env.MARKETING_REPORT_KEY) {
-          waitUntil(store.recordMarketingMilestone(userId, 'paid').catch(() => {
-            console.warn({ event: 'marketing_paid_milestone_unavailable' });
-          }));
-        }
+        waitUntil(store.recordMarketingMilestone(userId, 'paid').catch(() => {
+          console.warn({ event: 'marketing_paid_milestone_unavailable' });
+        }));
       }
     });
     await billing.webhook(event);
