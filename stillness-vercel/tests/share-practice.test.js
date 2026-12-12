@@ -3,11 +3,15 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-const script = readFileSync(new URL('../public/share-practice.js', import.meta.url), 'utf8');
+const moduleSource = readFileSync(new URL('../public/share-practice.js', import.meta.url), 'utf8');
+const trackingImport = "import { startMarketingTracking } from './campaign-attribution.js';";
+assert.ok(moduleSource.startsWith(trackingImport), 'Expected the tracking dependency at the start of the browser module');
+const script = moduleSource.slice(trackingImport.length);
 const canonical = 'https://trystillness.vercel.app/meditations/sleep-racing-mind';
 const title = 'Guided sleep meditation';
 
-function init(navigator) {
+function init(navigator, pathname = '/meditations/sleep-racing-mind') {
+  const tracking = [];
   const status = { textContent: '' };
   const field = { hidden: true, select() { this.selected = true; } };
   const button = { addEventListener(_event, handler) { this.click = handler; } };
@@ -21,10 +25,28 @@ function init(navigator) {
       'meta[property="og:title"]': { content: title }
     }[selector];
   } };
-  runInNewContext(script, { navigator, document });
+  runInNewContext(script, {
+    navigator, document, location: { pathname },
+    startMarketingTracking: options => tracking.push(options),
+  });
   assert.equal(panel.hidden, false);
-  return { click: () => button.click(), status, field };
+  return { click: () => button.click(), status, field, tracking };
 }
+
+test('each free practice supplies its own fallback and rewrites signup links', () => {
+  for (const [pathname, campaign, content] of [
+    ['/meditations/sleep-racing-mind', 'bedtime', 'sleep_watch_page'],
+    ['/meditations/after-work-reset', 'after_work', 'workday_watch_page'],
+  ]) {
+    const { tracking } = init({}, pathname);
+    assert.equal(tracking.length, 1);
+    assert.equal(tracking[0].rewriteLinks, true);
+    assert.equal(tracking[0].fallback.source, 'stillness_sample');
+    assert.equal(tracking[0].fallback.medium, 'organic');
+    assert.equal(tracking[0].fallback.campaign, campaign);
+    assert.equal(tracking[0].fallback.content, content);
+  }
+});
 
 test('native sharing uses the public canonical practice link', async () => {
   const calls = [];
